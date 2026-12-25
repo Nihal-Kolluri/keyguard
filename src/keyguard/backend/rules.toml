@@ -1,0 +1,155 @@
+# KeyGuard detection rules
+# Each rule defines:
+#   id           - unique identifier
+#   name         - human-readable secret type
+#   severity     - High, Medium, or Low
+#   kind         - "secret" (show first 4 chars) or "private_key" (show key type only)
+#   pattern      - regex pattern verified against official key formats
+#   secret_group - regex capture group index containing the secret (default 0)
+#   dashboard    - where to revoke the key
+#   env_var      - recommended environment variable name
+#   steps        - beginner-friendly rotation steps
+
+[[rules]]
+id = "openai-modern-key"
+name = "OpenAI API key"
+severity = "High"
+kind = "secret"
+pattern = '(?<![A-Za-z0-9_-])sk-(?:proj|svcacct|admin|None)-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])'
+secret_group = 0
+dashboard = "the OpenAI dashboard"
+env_var = "OPENAI_API_KEY"
+steps = [
+  "Revoke the exposed key in the OpenAI dashboard (API keys page).",
+  "Create a new project or service-account key to replace it.",
+  "Store the new key in OPENAI_API_KEY as an environment variable, not in code or .env committed to Git.",
+  "Check OpenAI usage and billing logs for unexpected requests.",
+]
+
+[[rules]]
+id = "openai-legacy-key"
+name = "OpenAI legacy API key"
+severity = "High"
+kind = "secret"
+pattern = '(?<![A-Za-z0-9_-])sk-(?!ant-)[A-Za-z0-9]{48}(?![A-Za-z0-9_-])'
+secret_group = 0
+dashboard = "the OpenAI dashboard"
+env_var = "OPENAI_API_KEY"
+steps = [
+  "Revoke the legacy key in the OpenAI dashboard (API keys page).",
+  "Create a new project-scoped OpenAI key to replace it.",
+  "Load the new key from the OPENAI_API_KEY environment variable.",
+  "Check OpenAI usage and billing logs for unauthorized activity.",
+]
+
+[[rules]]
+id = "anthropic-key"
+name = "Anthropic API key"
+severity = "High"
+kind = "secret"
+pattern = '(?<![A-Za-z0-9_-])sk-ant-(?:api03|admin\d*|oat\d*|usr)-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])'
+secret_group = 0
+dashboard = "the Claude Console"
+env_var = "ANTHROPIC_API_KEY"
+steps = [
+  "Revoke the exposed key in the Claude Console (Settings -> API Keys).",
+  "Generate a replacement API key in the Claude Console.",
+  "Load the replacement key from the ANTHROPIC_API_KEY environment variable.",
+  "Check Claude Console usage and cost logs for unexpected activity.",
+]
+
+[[rules]]
+id = "github-pat"
+name = "GitHub personal access token"
+severity = "High"
+kind = "secret"
+pattern = '(?<![A-Za-z0-9_])(?:ghp_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9]{20,}_[A-Za-z0-9]{40,})(?![A-Za-z0-9_])'
+secret_group = 0
+dashboard = "GitHub developer settings"
+env_var = "GITHUB_TOKEN"
+steps = [
+  "Revoke the token in GitHub Settings -> Developer settings -> Personal access tokens.",
+  "Create a new fine-grained token with the minimum required permissions.",
+  "Store the token in GITHUB_TOKEN (or GitHub Actions Secrets) rather than in files.",
+  "Check your GitHub security log and recent repo activity for unauthorized actions.",
+]
+
+[[rules]]
+id = "github-app-token"
+name = "GitHub OAuth or App token"
+severity = "Medium"
+kind = "secret"
+pattern = '(?<![A-Za-z0-9_])(?:gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}(?![A-Za-z0-9_])'
+secret_group = 0
+dashboard = "GitHub developer settings"
+env_var = "GITHUB_TOKEN"
+steps = [
+  "Revoke the OAuth or GitHub App token in GitHub Settings.",
+  "Re-authenticate or generate a fresh short-lived token.",
+  "Keep tokens in memory or the GITHUB_TOKEN environment variable, never in config files.",
+  "Check your GitHub audit and security logs for unusual API calls.",
+]
+
+[[rules]]
+id = "aws-access-key"
+name = "AWS access key"
+severity = "High"
+kind = "secret"
+pattern = '(?<![A-Za-z0-9_])AKIA[0-9A-Z]{16}(?![A-Za-z0-9_])'
+secret_group = 0
+dashboard = "AWS IAM"
+env_var = "AWS_ACCESS_KEY_ID"
+steps = [
+  "Deactivate and delete the access key in AWS IAM -> Users -> Security credentials.",
+  "Create a new access key (or prefer temporary IAM roles) to replace it.",
+  "Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY via environment variables or AWS SSO.",
+  "Inspect AWS CloudTrail logs for unauthorized API calls made with this key.",
+]
+
+[[rules]]
+id = "aws-temp-access-key"
+name = "AWS temporary access key"
+severity = "Medium"
+kind = "secret"
+pattern = '(?<![A-Za-z0-9_])ASIA[0-9A-Z]{16}(?![A-Za-z0-9_])'
+secret_group = 0
+dashboard = "AWS IAM / STS"
+env_var = "AWS_ACCESS_KEY_ID"
+steps = [
+  "Revoke active STS sessions in AWS IAM if the session has not yet expired.",
+  "Issue fresh temporary credentials via AWS STS or IAM Identity Center.",
+  "Export temporary credentials into AWS_ACCESS_KEY_ID rather than saving them to disk.",
+  "Review AWS CloudTrail logs for activity during the session window.",
+]
+
+[[rules]]
+id = "aws-secret-access-key"
+name = "AWS secret access key"
+severity = "High"
+kind = "secret"
+pattern = '''(?i)(?:aws_secret_access_key|aws_secret_key|secret_access_key|secretAccessKey)["']?\s*[:=]\s*["']?([A-Za-z0-9/+=]{40})["']?(?![A-Za-z0-9/+=])'''
+secret_group = 1
+dashboard = "AWS IAM"
+env_var = "AWS_SECRET_ACCESS_KEY"
+steps = [
+  "Deactivate and delete the corresponding IAM access key pair in AWS IAM.",
+  "Generate a new IAM access key pair or switch to IAM roles.",
+  "Pass the secret via the AWS_SECRET_ACCESS_KEY environment variable, never in source files.",
+  "Check AWS CloudTrail and billing alerts for unauthorized usage.",
+]
+
+[[rules]]
+id = "private-key"
+name = "Private key"
+severity = "High"
+kind = "private_key"
+pattern = '-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----'
+secret_group = 0
+dashboard = "every server or service that trusts it"
+env_var = "PRIVATE_KEY_PATH"
+steps = [
+  "Remove the public key from every server, Git host, or service that trusts this key.",
+  "Generate a brand-new key pair locally (for example, with ssh-keygen or openssl).",
+  "Store the private key outside the project directory and reference its path via an environment variable.",
+  "Audit server login and signing logs for unauthorized access.",
+]
