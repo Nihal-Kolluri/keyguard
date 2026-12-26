@@ -46,19 +46,21 @@ def test_git_history_scans_deleted_lines(
     env_file.write_text("OPENAI_API_KEY=\n", encoding="utf-8")
     _git(tmp_path, "add", ".env")
     _git(tmp_path, "commit", "-m", "Remove secret line")
+    remove_sha = _git(tmp_path, "rev-parse", "--short=7", "HEAD")
 
     clean_wt = scan_path(tmp_path, history=False)
     assert clean_wt.findings == ()
 
     with_history = scan_path(tmp_path, history=True)
     assert with_history.commits_scanned == 2
-    assert len(with_history.findings) >= 1
-    finding = with_history.findings[0]
-    assert finding.commit == leak_sha
-    assert finding.file == ".env"
-    assert finding.secret_type == "OpenAI API key"
-    assert finding.masked_value.startswith(leaked_key[:4])
-    assert leaked_key not in finding.masked_value
+    assert len(with_history.findings) == 2
+    commits_found = {f.commit for f in with_history.findings}
+    assert commits_found == {leak_sha, remove_sha}
+    for finding in with_history.findings:
+        assert finding.file == ".env"
+        assert finding.secret_type == "OpenAI API key"
+        assert finding.masked_value.startswith(leaked_key[:4])
+        assert leaked_key not in finding.masked_value
 
     cli_res = runner.invoke(app, ["scan", str(tmp_path), "--history"])
     assert cli_res.exit_code == 1
