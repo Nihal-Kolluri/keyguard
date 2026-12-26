@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from typing import Optional
 
 import typer
 from rich.console import Console
@@ -31,12 +33,36 @@ def main() -> None:
     """KeyGuard offline secret scanner."""
 
 
-def _render_scan_result(result: ScanResult) -> None:
+def _result_to_dict(result: ScanResult) -> dict[str, object]:
+    """Serialize ScanResult to a JSON-safe dictionary containing only masked values."""
+    return {
+        "target": result.target,
+        "files_scanned": result.files_scanned,
+        "files_skipped": result.files_skipped,
+        "commits_scanned": result.commits_scanned,
+        "findings_count": len(result.findings),
+        "findings": [
+            {
+                "file": finding.file,
+                "line": finding.line,
+                "commit": finding.commit,
+                "rule_id": finding.rule_id,
+                "type": finding.secret_type,
+                "severity": finding.severity,
+                "masked_value": finding.masked_value,
+            }
+            for finding in result.findings
+        ],
+    }
+
+
+def _render_scan_result(result: ScanResult, *, history: bool = False) -> None:
     """Print scan findings as a Rich table without ever exposing full secrets."""
+    history_note = f", {result.commits_scanned} commit(s)" if history else ""
     if not result.findings:
         console.print(
             f"[bold green]Clean:[/bold green] no secrets found across "
-            f"{result.files_scanned} file(s) ({result.files_skipped} skipped)."
+            f"{result.files_scanned} file(s){history_note} ({result.files_skipped} skipped)."
         )
         return
 
@@ -50,7 +76,7 @@ def _render_scan_result(result: ScanResult) -> None:
     for finding in result.findings:
         sev_style = _SEVERITY_STYLES.get(finding.severity, "white")
         table.add_row(
-            finding.file,
+            finding.display_file,
             str(finding.line),
             finding.secret_type,
             f"[{sev_style}]{finding.severity}[/{sev_style}]",
@@ -60,7 +86,7 @@ def _render_scan_result(result: ScanResult) -> None:
     console.print(table)
     console.print(
         f"[bold red]{len(result.findings)} finding(s)[/bold red] in "
-        f"{result.files_scanned} scanned file(s) ({result.files_skipped} skipped)."
+        f"{result.files_scanned} scanned file(s){history_note} ({result.files_skipped} skipped)."
     )
 
 
@@ -70,15 +96,41 @@ def scan(
         ...,
         help="File or directory path to scan for exposed secrets.",
     ),
+    history: bool = typer.Option(
+        False,
+        "--history",
+        help="Also scan all Git commits, including deleted lines.",
+    ),
+    entropy_threshold: Optional[float] = typer.Option(
+        None,
+        "--entropy-threshold",
+        help="Minimum Shannon entropy for unknown-secret detection (0 disables).",
+    ),
+    json_output: bool = typer.Option(
+        False,
+        "--json",
+        help="Print scan results as JSON (masked values only).",
+    ),
 ) -> None:
     """Scan a project directory or file for exposed secrets."""
     try:
-        result = scan_path(path)
-    except (FileNotFoundError, OSError, ValueError) as exc:
-        error_console.print(f"[bold red]Error:[/bold red] {exc}")
+        result = scan_path(
+            path,
+            history=history,
+            entropy_threshold=entropy_threshold,
+        )
+    except (FileNotFoundError, OSError, ValueError, RuntimeError) as exc:
+        if json_output:
+            error_console.print(json.dumps({"error": str(exc)}))
+        else:
+            error_console.print(f"[bold red]Error:[/bold red] {exc}")
         raise typer.Exit(code=2) from exc
 
-    _render_scan_result(result)
+    if json_output:
+        typer.echo(json.dumps(_result_to_dict(result), indent=2))
+    else:
+        _render_scan_result(result, history=history)
+
     if result.findings:
         raise typer.Exit(code=1)
     raise typer.Exit(code=0)

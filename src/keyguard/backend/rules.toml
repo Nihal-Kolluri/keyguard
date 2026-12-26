@@ -153,3 +153,18 @@ steps = [
   "Store the private key outside the project directory and reference its path via an environment variable.",
   "Audit server login and signing logs for unauthorized access.",
 ]
+
+[entropy]
+id = "high-entropy-string"
+name = "High-entropy string"
+severity = "Low"
+default_threshold = 4.1
+min_length = 20
+dashboard = "the service that issued it"
+env_var = "SECRET_VALUE"
+steps = [
+  "Revoke the credential in the service that issued it.",
+  "Create a replacement secret or API key.",
+  "Load it from an environment variable instead of committing it to files.",
+  "Check the service's usage and access logs for unauthorized activity.",
+]

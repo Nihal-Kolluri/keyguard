@@ -80,6 +80,15 @@ class FakeSecretFactory:
         body = _rand_chars(rng, _B64, 64)
         return f"{header}\n{body}\n{footer}\n"
 
+    def unknown_high_entropy_token(self, length: int = 32) -> str:
+        rng: random.Random = getattr(self, "_rng")
+        # Ensure at least one digit and one letter with high character diversity
+        pool = list(_ALNUM)
+        chars = [rng.choice(string.digits), rng.choice(string.ascii_letters)]
+        chars.extend(rng.choice(pool) for _ in range(max(0, length - 2)))
+        rng.shuffle(chars)
+        return "".join(chars)
+
 
 @pytest.fixture
 def fake_secrets() -> FakeSecretFactory:
