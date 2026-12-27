@@ -8,9 +8,11 @@ from typing import Optional
 
 import typer
 from rich.console import Console
+from rich.panel import Panel
 from rich.table import Table
 
-from keyguard.backend.scanner import ScanResult, scan_path
+from keyguard.backend.remediation import HISTORY_WARNING, group_remediations
+from keyguard.backend.scanner import ScanResult, scan_paths
 
 app = typer.Typer(
     name="keyguard",
@@ -50,13 +52,44 @@ def _result_to_dict(result: ScanResult) -> dict[str, object]:
                 "type": finding.secret_type,
                 "severity": finding.severity,
                 "masked_value": finding.masked_value,
+                "remediation": {
+                    "warning": HISTORY_WARNING,
+                    "dashboard": finding.dashboard,
+                    "env_var": finding.env_var,
+                    "steps": list(finding.steps),
+                },
             }
             for finding in result.findings
         ],
     }
 
 
-def _render_scan_result(result: ScanResult, *, history: bool = False) -> None:
+def _render_remediation(result: ScanResult) -> None:
+    """Print beginner-friendly rotation steps for each secret type found."""
+    plans = group_remediations(result.findings)
+    if not plans:
+        return
+
+    console.print()
+    console.print(f"[bold yellow]Important:[/bold yellow] {HISTORY_WARNING}")
+    for plan in plans:
+        lines = [f"{idx}. {step}" for idx, step in enumerate(plan.steps, start=1)]
+        lines.append("")
+        lines.append(f"[dim]Load via environment variable ({plan.env_var}):[/dim]")
+        lines.append(plan.env_example)
+        console.print(
+            Panel(
+                "\n".join(lines),
+                title=f"How to fix: {plan.secret_type}",
+                border_style="magenta",
+                expand=False,
+            )
+        )
+
+
+def _render_scan_result(
+    result: ScanResult, *, history: bool = False, show_fixes: bool = True
+) -> None:
     """Print scan findings as a Rich table without ever exposing full secrets."""
     history_note = f", {result.commits_scanned} commit(s)" if history else ""
     if not result.findings:
@@ -88,13 +121,15 @@ def _render_scan_result(result: ScanResult, *, history: bool = False) -> None:
         f"[bold red]{len(result.findings)} finding(s)[/bold red] in "
         f"{result.files_scanned} scanned file(s){history_note} ({result.files_skipped} skipped)."
     )
+    if show_fixes:
+        _render_remediation(result)
 
 
 @app.command()
 def scan(
-    path: Path = typer.Argument(
+    paths: list[Path] = typer.Argument(
         ...,
-        help="File or directory path to scan for exposed secrets.",
+        help="One or more file or directory paths to scan for exposed secrets.",
     ),
     history: bool = typer.Option(
         False,
@@ -111,11 +146,16 @@ def scan(
         "--json",
         help="Print scan results as JSON (masked values only).",
     ),
+    fixes: bool = typer.Option(
+        True,
+        "--fixes/--no-fixes",
+        help="Show beginner-friendly rotation steps when findings are detected.",
+    ),
 ) -> None:
-    """Scan a project directory or file for exposed secrets."""
+    """Scan one or more files or project directories for exposed secrets."""
     try:
-        result = scan_path(
-            path,
+        result = scan_paths(
+            paths,
             history=history,
             entropy_threshold=entropy_threshold,
         )
@@ -129,7 +169,7 @@ def scan(
     if json_output:
         typer.echo(json.dumps(_result_to_dict(result), indent=2))
     else:
-        _render_scan_result(result, history=history)
+        _render_scan_result(result, history=history, show_fixes=fixes)
 
     if result.findings:
         raise typer.Exit(code=1)

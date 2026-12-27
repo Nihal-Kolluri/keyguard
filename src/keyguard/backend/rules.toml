@@ -118,7 +118,7 @@ env_var = "AWS_ACCESS_KEY_ID"
 steps = [
   "Revoke active STS sessions in AWS IAM if the session has not yet expired.",
   "Issue fresh temporary credentials via AWS STS or IAM Identity Center.",
-  "Export temporary credentials into AWS_ACCESS_KEY_ID rather than saving them to disk.",
+  "Export temporary credentials into AWS_ACCESS_KEY_ID as environment variables rather than saving them to disk.",
   "Review AWS CloudTrail logs for activity during the session window.",
 ]
 
@@ -135,7 +135,7 @@ steps = [
   "Deactivate and delete the corresponding IAM access key pair in AWS IAM.",
   "Generate a new IAM access key pair or switch to IAM roles.",
   "Pass the secret via the AWS_SECRET_ACCESS_KEY environment variable, never in source files.",
-  "Check AWS CloudTrail and billing alerts for unauthorized usage.",
+  "Check AWS CloudTrail logs and billing alerts for unauthorized usage.",
 ]
 
 [[rules]]

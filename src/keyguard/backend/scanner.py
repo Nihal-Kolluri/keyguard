@@ -130,7 +130,7 @@ def is_binary_file(path: Path) -> bool:
 def _iter_scannable_files(target: Path, ignore_spec: IgnoreSpec) -> list[Path]:
     """Collect files under target while skipping .git, node_modules, and ignored paths."""
     if target.is_file():
-        return [target]
+        return [] if ignore_spec.is_ignored(target.name) else [target]
 
     files: list[Path] = []
     for root, dirs, filenames in os.walk(target):
@@ -484,4 +484,73 @@ def scan_path(
         files_skipped=files_skipped,
         commits_scanned=commits_scanned,
         findings=tuple(all_findings),
+    )
+
+
+def scan_paths(
+    targets: list[Path] | tuple[Path, ...],
+    rules: tuple[DetectionRule, ...] | None = None,
+    *,
+    history: bool = False,
+    entropy_threshold: float | None = None,
+    entropy_config: EntropyConfig | None = None,
+) -> ScanResult:
+    """Scan one or more files or directories and merge results."""
+    if not targets:
+        raise ValueError("At least one target path is required.")
+    if len(targets) == 1:
+        return scan_path(
+            targets[0],
+            rules=rules,
+            history=history,
+            entropy_threshold=entropy_threshold,
+            entropy_config=entropy_config,
+        )
+
+    active_rules = rules if rules is not None else load_rules()
+    active_entropy = entropy_config if entropy_config is not None else load_entropy_config()
+
+    total_scanned = 0
+    total_skipped = 0
+    total_commits = 0
+    merged_findings: list[Finding] = []
+    seen_keys: set[tuple[str, int, str, str, str]] = set()
+
+    for target in targets:
+        res = scan_path(
+            target,
+            rules=active_rules,
+            history=history,
+            entropy_threshold=entropy_threshold,
+            entropy_config=active_entropy,
+        )
+        total_scanned += res.files_scanned
+        total_skipped += res.files_skipped
+        total_commits += res.commits_scanned
+        for finding in res.findings:
+            key = (
+                finding.commit or "",
+                finding.file,
+                finding.line,
+                finding.rule_id,
+                finding.masked_value,
+            )
+            if key not in seen_keys:
+                seen_keys.add(key)
+                merged_findings.append(finding)
+
+    merged_findings.sort(
+        key=lambda item: (
+            _SEVERITY_RANK[item.severity],
+            item.commit or "",
+            item.file,
+            item.line,
+        )
+    )
+    return ScanResult(
+        target=", ".join(str(p) for p in targets),
+        files_scanned=total_scanned,
+        files_skipped=total_skipped,
+        commits_scanned=total_commits,
+        findings=tuple(merged_findings),
     )

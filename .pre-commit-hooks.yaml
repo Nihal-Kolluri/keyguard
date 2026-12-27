@@ -1,0 +1,7 @@
+- id: keyguard
+  name: KeyGuard secret scan
+  description: Scan staged text files offline for exposed API keys and private keys.
+  entry: keyguard scan
+  language: python
+  types: [text]
+  require_serial: false

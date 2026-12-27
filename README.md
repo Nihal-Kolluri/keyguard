@@ -6,15 +6,16 @@
 
 - **100% offline:** Never sends file contents or secrets over the network.
 - **Safe masking:** Never prints, logs, or stores full secrets (shows only the first 4 characters, or only the key type for private keys).
-- **Beginner-friendly remediation:** Explains how to revoke, replace, move to environment variables, and audit usage logs.
+- **Beginner-friendly remediation:** Explains why deleting the line is not enough and gives step-by-step rotation instructions (revoke, replace, move to environment variables, check usage logs).
 
-## Features Implemented (Phases 1–2)
+## Features Implemented (Phases 1–3)
 
 - **Secret detection:** Scans source files, `.env*` files, and MCP configs (`mcp.json`, etc.) for OpenAI, Anthropic, GitHub, AWS keys, and PEM private keys using rules configured in `src/keyguard/backend/rules.toml`.
 - **Smart exclusions:** Skips binary files, `.git`, and `node_modules` automatically, plus custom patterns in `.keyguardignore` and inline `keyguard:ignore` comments.
 - **Git history scanning (`--history`):** Scans all Git commits, including deleted lines, to catch secrets removed in later commits.
 - **Entropy detection (`--entropy-threshold`):** Flags high-entropy unknown secrets with a tunable Shannon entropy threshold (default `4.1`; pass `0` to disable).
-- **JSON output (`--json`):** Emits machine-readable JSON containing only masked values.
+- **Actionable fix steps:** Prints per-secret rotation steps, environment variable examples, and a Git-history warning right in the CLI (and in `--json` output).
+- **Pre-commit & GitHub Action:** Includes `.pre-commit-hooks.yaml` to block commits containing secrets and `action.yml` to fail CI builds on findings.
 - **Exit codes:** `0` (clean), `1` (secrets found), `2` (error).
 
 ## Quick Start
@@ -30,4 +31,27 @@ keyguard scan /path/to/your/project --history
 
 # Tune entropy detection and output JSON
 keyguard scan /path/to/your/project --entropy-threshold 4.2 --json
+```
+
+### Pre-commit Hook
+
+Add to your project's `.pre-commit-config.yaml`:
+
+```yaml
+repos:
+  - repo: https://github.com/Nihal-Kolluri/keyguard
+    rev: main
+    hooks:
+      - id: keyguard
+```
+
+### GitHub Action
+
+Add to `.github/workflows/keyguard.yml`:
+
+```yaml
+- uses: Nihal-Kolluri/keyguard@main
+  with:
+    path: "."
+    history: "true"
 ```

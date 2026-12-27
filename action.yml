@@ -1,0 +1,66 @@
+name: "KeyGuard Secret Scan"
+description: "Offline secret scanner for AI projects that fails on exposed keys and explains how to fix them."
+branding:
+  icon: "shield"
+  color: "purple"
+
+inputs:
+  path:
+    description: "File or directory path to scan"
+    required: false
+    default: "."
+  history:
+    description: "Scan all Git commits including deleted lines (true/false)"
+    required: false
+    default: "false"
+  entropy-threshold:
+    description: "Minimum Shannon entropy for unknown-secret detection (0 disables)"
+    required: false
+    default: ""
+  json:
+    description: "Emit masked JSON output (true/false)"
+    required: false
+    default: "false"
+
+outputs:
+  exit-code:
+    description: "KeyGuard exit code (0 = clean, 1 = findings, 2 = error)"
+    value: ${{ steps.run-scan.outputs.exit_code }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.11"
+
+    - name: Install KeyGuard
+      shell: bash
+      run: python -m pip install --quiet "${{ github.action_path }}"
+
+    - name: Run KeyGuard scan
+      id: run-scan
+      shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_HISTORY: ${{ inputs.history }}
+        INPUT_ENTROPY_THRESHOLD: ${{ inputs.entropy-threshold }}
+        INPUT_JSON: ${{ inputs.json }}
+      run: |
+        args=("$INPUT_PATH")
+        if [ "$INPUT_HISTORY" = "true" ]; then
+          args+=("--history")
+        fi
+        if [ -n "$INPUT_ENTROPY_THRESHOLD" ]; then
+          args+=("--entropy-threshold" "$INPUT_ENTROPY_THRESHOLD")
+        fi
+        if [ "$INPUT_JSON" = "true" ]; then
+          args+=("--json")
+        fi
+        set +e
+        keyguard scan "${args[@]}"
+        rc=$?
+        set -e
+        echo "exit_code=$rc" >> "$GITHUB_OUTPUT"
+        exit "$rc"
