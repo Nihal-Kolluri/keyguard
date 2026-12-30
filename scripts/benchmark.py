@@ -129,12 +129,17 @@ def build_labelled_dataset(seed: int = 20261229) -> list[BenchmarkCase]:
         add(".py", "High-entropy", True, f'{var_name} = "{"".join(chars)}"\n')
 
     # --- Negative cases: harmless lookalikes ---
+    masked_sample = "sk-p" + ("\u2022" * 12)
+    ant_example = "-".join(["sk", "ant", "api03", "example"])
+    proj_placeholder = "-".join(["sk", "proj", "placeholder_not_real_key"])
+    prefix_doc = f"Keys start with sk-{'proj-'} or {'gh' + 'p_'} or {'AK' + 'IA'}"
+
     add(".env", "Lookalike (placeholder)", False, "OPENAI_API_KEY=your_openai_api_key_here\n")
-    add(".env", "Lookalike (placeholder)", False, f"ANTHROPIC_API_KEY={'-'.join(['sk', 'ant', 'api03', 'example'])}\n")
-    add(".py", "Lookalike (placeholder)", False, f'OPENAI_KEY = "{"-".join(["sk", "proj", "placeholder_not_real_key"])}"\n')
+    add(".env", "Lookalike (placeholder)", False, f"ANTHROPIC_API_KEY={ant_example}\n")
+    add(".py", "Lookalike (placeholder)", False, f'OPENAI_KEY = "{proj_placeholder}"\n')
     add(".py", "Lookalike (placeholder)", False, 'AWS_SECRET_ACCESS_KEY = "example_secret_access_key_placeholder"\n')
-    add(".py", "Lookalike (masked)", False, f'LOGGED_MASK = "{"sk-p" + ("\u2022" * 12)}"\n')
-    add(".py", "Lookalike (short prefix)", False, f'PREFIX_DOC = "Keys start with {"sk-" + "proj-"} or {"gh" + "p_"} or {"AK" + "IA"}"\n')
+    add(".py", "Lookalike (masked)", False, f'LOGGED_MASK = "{masked_sample}"\n')
+    add(".py", "Lookalike (short prefix)", False, f'PREFIX_DOC = "{prefix_doc}"\n')
     add(".json", "Lookalike (UUID)", False, json.dumps({"trace_id": "550e8400-e29b-41d4-a716-446655440000"}))
     add(".py", "Lookalike (UUID)", False, 'SESSION_UUID = "123e4567-e89b-12d3-a456-426614174000"\n')
     add(".json", "Lookalike (SHA256 hex)", False, json.dumps({"sha256": _rand(rng, _HEX, 64)}))
