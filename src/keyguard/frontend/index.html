@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!--KEYGUARD_CSRF-->
+  <title>KeyGuard findings dashboard</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="page">
+    <header class="header">
+      <div class="brand">
+        <h1>KeyGuard</h1>
+        <div id="targetPath" class="mono muted">Loading project...</div>
+      </div>
+      <div class="header-actions">
+        <div id="statusText" role="status" aria-live="polite" class="muted">Starting scan...</div>
+        <button id="scanBtn" type="button" class="btn-primary">Scan again</button>
+      </div>
+    </header>
+
+    <div class="progress-track" aria-hidden="true">
+      <div id="progressFill" class="progress-fill"></div>
+    </div>
+
+    <div id="errorBanner" class="error-banner" role="alert" hidden>
+      <div class="error-title">Could not complete scan</div>
+      <div id="errorMessage" class="error-detail mono"></div>
+    </div>
+
+    <section class="hero-row" aria-label="Scan overview">
+      <div class="card radar-card rise">
+        <svg id="radarSvg" width="120" height="120" viewBox="0 0 120 120" fill="none" aria-hidden="true" class="radar-svg">
+          <circle cx="60" cy="60" r="56" stroke="#2b2f47"></circle>
+          <circle cx="60" cy="60" r="38" stroke="#1d2033"></circle>
+          <circle cx="60" cy="60" r="20" stroke="#1d2033"></circle>
+          <g class="sweep">
+            <path d="M60 60 L60 4 A56 56 0 0 1 108 32 Z" fill="#9d7bff" fill-opacity="0.18"></path>
+            <line x1="60" y1="60" x2="108" y2="32" stroke="#5eead4" stroke-width="2"></line>
+          </g>
+          <circle class="blip blip-high" cx="84" cy="38" r="4" fill="#ff7aa2"></circle>
+          <circle class="blip blip-med" cx="36" cy="76" r="3" fill="#f5c26b"></circle>
+          <circle class="blip blip-low" cx="70" cy="90" r="3" fill="#5eead4"></circle>
+        </svg>
+        <div class="radar-copy">
+          <div id="headline" class="headline">Scanning your project</div>
+          <div id="subheadline" class="muted">Runs on your machine. Secrets stay masked.</div>
+        </div>
+      </div>
+
+      <div id="statsGrid" class="stats-grid">
+        <div class="rise stat-wrap delay-0">
+          <div class="card lift stat-card">
+            <div class="muted">Open findings</div>
+            <div id="statOpen" class="stat-value color-open">0</div>
+            <div class="stat-bar" aria-hidden="true"><div id="barOpen" class="stat-bar-fill bg-open"></div></div>
+          </div>
+        </div>
+        <div class="rise stat-wrap delay-1">
+          <div class="card lift stat-card">
+            <div class="muted">High</div>
+            <div id="statHigh" class="stat-value color-high">0</div>
+            <div class="stat-bar" aria-hidden="true"><div id="barHigh" class="stat-bar-fill bg-high"></div></div>
+          </div>
+        </div>
+        <div class="rise stat-wrap delay-2">
+          <div class="card lift stat-card">
+            <div class="muted">Medium</div>
+            <div id="statMedium" class="stat-value color-medium">0</div>
+            <div class="stat-bar" aria-hidden="true"><div id="barMedium" class="stat-bar-fill bg-medium"></div></div>
+          </div>
+        </div>
+        <div class="rise stat-wrap delay-3">
+          <div class="card lift stat-card">
+            <div class="muted">Low</div>
+            <div id="statLow" class="stat-value color-low">0</div>
+            <div class="stat-bar" aria-hidden="true"><div id="barLow" class="stat-bar-fill bg-low"></div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="toolbar">
+      <div id="filterGroup" class="filters" role="group" aria-label="Filter findings by severity">
+        <button type="button" class="filter-btn" data-filter="All" aria-pressed="true">All</button>
+        <button type="button" class="filter-btn" data-filter="High" aria-pressed="false">High</button>
+        <button type="button" class="filter-btn" data-filter="Medium" aria-pressed="false">Medium</button>
+        <button type="button" class="filter-btn" data-filter="Low" aria-pressed="false">Low</button>
+        <button type="button" class="filter-btn" data-filter="Dismissed" aria-pressed="false">Dismissed</button>
+      </div>
+      <input
+        id="searchInput"
+        type="search"
+        class="search-input"
+        aria-label="Search findings by type or file"
+        placeholder="Search type or file"
+      >
+    </div>
+
+    <div class="workspace">
+      <section aria-label="Findings" class="card table-card">
+        <table class="t">
+          <thead>
+            <tr>
+              <th scope="col" class="col-sev">Severity</th>
+              <th scope="col" class="col-type">Secret type</th>
+              <th scope="col" class="col-loc">Location</th>
+            </tr>
+          </thead>
+          <tbody id="findingsBody"></tbody>
+        </table>
+        <div id="emptyState" class="empty-state" hidden>
+          <div id="emptyIcon" class="empty-icon" aria-hidden="true"></div>
+          <div id="emptyTitle" class="empty-title"></div>
+          <div id="emptyDetail" class="muted"></div>
+        </div>
+      </section>
+
+      <aside id="fixPanel" aria-label="How to fix" class="card fix-panel" hidden>
+        <div class="fix-header">
+          <h2 id="fixTitle" class="fix-title"></h2>
+          <div id="fixLocation" class="mono muted fix-location"></div>
+        </div>
+
+        <div id="fixMask" class="mask-box mono"></div>
+
+        <div class="warning-copy">
+          Deleting the line is not enough. Revoke the secret, as it may already be copied or in Git history.
+        </div>
+
+        <div class="steps-header">
+          <span>Fix steps</span>
+          <span class="steps-progress">
+            <span id="doneText">0 of 0 done</span>
+            <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <circle cx="16" cy="16" r="13" stroke="#1d2033" stroke-width="4"></circle>
+              <circle
+                id="progressRing"
+                class="ring"
+                cx="16"
+                cy="16"
+                r="13"
+                stroke="#5eead4"
+                stroke-width="4"
+                stroke-dasharray="81.7"
+                stroke-dashoffset="81.7"
+                transform="rotate(-90 16 16)"
+              ></circle>
+            </svg>
+          </span>
+        </div>
+
+        <div id="stepsList" class="steps-list"></div>
+
+        <button id="dismissBtn" type="button" class="btn-outline">Mark as false positive</button>
+      </aside>
+    </div>
+  </div>
+</body>
+</html>

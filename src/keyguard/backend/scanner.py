@@ -9,6 +9,7 @@ import subprocess
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 from keyguard.backend.config import (
     DetectionRule,
@@ -20,8 +21,10 @@ from keyguard.backend.config import (
     load_rules,
 )
 from keyguard.backend.masking import mask_secret
+from keyguard.backend.store import DISMISSALS_FILENAME, compute_finding_id
 
 SKIP_DIRS = frozenset({".git", "node_modules"})
+SKIP_FILES = frozenset({DISMISSALS_FILENAME})
 _BINARY_SAMPLE_BYTES = 8192
 _SEVERITY_RANK = {"High": 0, "Medium": 1, "Low": 2}
 
@@ -63,6 +66,17 @@ class Finding:
         if self.commit:
             return f"history {self.commit} \u00b7 {self.file}"
         return self.file
+
+    @property
+    def id(self) -> str:
+        """Return a stable, secret-free identifier for persistence and UI selection."""
+        return compute_finding_id(
+            commit=self.commit,
+            file=self.file,
+            line=self.line,
+            rule_id=self.rule_id,
+            masked_value=self.masked_value,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,7 +144,9 @@ def is_binary_file(path: Path) -> bool:
 def _iter_scannable_files(target: Path, ignore_spec: IgnoreSpec) -> list[Path]:
     """Collect files under target while skipping .git, node_modules, and ignored paths."""
     if target.is_file():
-        return [] if ignore_spec.is_ignored(target.name) else [target]
+        if target.name in SKIP_FILES or ignore_spec.is_ignored(target.name):
+            return []
+        return [target]
 
     files: list[Path] = []
     for root, dirs, filenames in os.walk(target):
@@ -146,6 +162,8 @@ def _iter_scannable_files(target: Path, ignore_spec: IgnoreSpec) -> list[Path]:
         dirs[:] = kept_dirs
 
         for filename in sorted(filenames):
+            if filename in SKIP_FILES:
+                continue
             file_path = root_path / filename
             rel_file = file_path.relative_to(target).as_posix()
             if ignore_spec.is_ignored(rel_file):
@@ -416,6 +434,7 @@ def scan_path(
     history: bool = False,
     entropy_threshold: float | None = None,
     entropy_config: EntropyConfig | None = None,
+    progress_callback: Callable[[int], None] | None = None,
 ) -> ScanResult:
     """Scan a file or directory for exposed secrets.
 
@@ -433,31 +452,37 @@ def scan_path(
     files_scanned = 0
     files_skipped = 0
     all_findings: list[Finding] = []
+    total_files = len(candidate_files)
+    file_pct_cap = 85 if history else 100
 
-    for file_path in candidate_files:
+    if progress_callback is not None:
+        progress_callback(0)
+
+    for index, file_path in enumerate(candidate_files, start=1):
         if is_binary_file(file_path):
             files_skipped += 1
-            continue
+        else:
+            try:
+                content = file_path.read_text(encoding="utf-8-sig")
+            except (OSError, UnicodeDecodeError):
+                files_skipped += 1
+            else:
+                files_scanned += 1
+                display_path = _format_display_path(file_path, resolved)
+                for line_number, line_text in enumerate(content.splitlines(), start=1):
+                    all_findings.extend(
+                        scan_line(
+                            line_text,
+                            line_number,
+                            display_path,
+                            active_rules,
+                            entropy_config=active_entropy,
+                            entropy_threshold=entropy_threshold,
+                        )
+                    )
 
-        try:
-            content = file_path.read_text(encoding="utf-8-sig")
-        except (OSError, UnicodeDecodeError):
-            files_skipped += 1
-            continue
-
-        files_scanned += 1
-        display_path = _format_display_path(file_path, resolved)
-        for line_number, line_text in enumerate(content.splitlines(), start=1):
-            all_findings.extend(
-                scan_line(
-                    line_text,
-                    line_number,
-                    display_path,
-                    active_rules,
-                    entropy_config=active_entropy,
-                    entropy_threshold=entropy_threshold,
-                )
-            )
+        if progress_callback is not None and total_files > 0:
+            progress_callback(int((index / total_files) * file_pct_cap))
 
     commits_scanned = 0
     if history:
@@ -469,6 +494,9 @@ def scan_path(
             entropy_threshold,
         )
         all_findings.extend(history_findings)
+
+    if progress_callback is not None:
+        progress_callback(100)
 
     all_findings.sort(
         key=lambda item: (
